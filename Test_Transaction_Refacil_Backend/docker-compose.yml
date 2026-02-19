@@ -1,0 +1,68 @@
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: transactions-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: transactions_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - transactions-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d transactions_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    container_name: transactions-redis
+    ports:
+      - "6379:6379"
+    networks:
+      - transactions-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: transactions-app
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/transactions_db?schema=public
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      PORT: 3000
+      NODE_ENV: production
+      JWT_SECRET: your-super-secret-jwt-key-change-in-production
+      JWT_EXPIRES_IN: 1d
+      ALLOWED_ORIGINS: http://localhost:5173
+      FRAUD_DETECTION_AMOUNT_THRESHOLD: 10000
+      FRAUD_DETECTION_TIME_WINDOW_MINUTES: 5
+      FRAUD_DETECTION_TRANSACTION_COUNT: 3
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - transactions-network
+    command: sh -c "npx prisma db push && npm run start:prod"
+
+volumes:
+  postgres_data:
+
+networks:
+  transactions-network:
+    driver: bridge
